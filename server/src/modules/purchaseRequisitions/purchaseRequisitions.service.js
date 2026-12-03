@@ -1,6 +1,7 @@
 import { PurchaseRequisitionsRepository } from './purchaseRequisitions.repository.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { assertOwnRecord } from '../../utils/siteScope.js';
+import { UsersRepository } from '../users/users.repository.js';
 
 // Amount is always worked out here so a tampered form cannot change the total
 const withAmounts = (items) =>
@@ -37,6 +38,26 @@ export class PurchaseRequisitionsService {
   static async update(id, data, user) {
     await this.getEditable(id, user);
     return PurchaseRequisitionsRepository.update(id, data, withAmounts(data.items));
+  }
+
+  // Anyone who can open the requisition signs an empty box with their own name; it then stays locked
+  static async sign(id, field, user) {
+    const requisition = await this.getById(id, user);
+    if (requisition[field] || !(await PurchaseRequisitionsRepository.sign(id, field, user.id))) {
+      throw ApiError.conflict('This box is already signed and cannot be changed.');
+    }
+    return PurchaseRequisitionsRepository.findById(id);
+  }
+
+  // Admin only (enforced on the route): put another person in a box, or clear it
+  static async correctSignOff(id, field, userId, user) {
+    const before = await this.getById(id, user);
+    if (userId) {
+      const signer = await UsersRepository.findById(userId);
+      if (!signer || !signer.is_active) throw ApiError.badRequest('Select an active user');
+    }
+    await PurchaseRequisitionsRepository.setSignOff(id, field, userId);
+    return { before, after: await PurchaseRequisitionsRepository.findById(id) };
   }
 
   static async delete(id, user) {

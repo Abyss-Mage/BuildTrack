@@ -5,7 +5,8 @@ import { useUiStore } from '../store/uiStore';
 import ExportButtons from '../components/ui/ExportButtons';
 import Modal from '../components/ui/Modal';
 import { toLocalDate } from '../utils/dateUtils';
-import { ClipboardList, Eye, Loader2, Pencil, PlusCircle, Search, Trash2 } from 'lucide-react';
+import { ClipboardList, Eye, Loader2, PenLine, Pencil, PlusCircle, Search, Trash2 } from 'lucide-react';
+import { COMPANY } from '../utils/company';
 
 const inputClass =
   'w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 outline-none';
@@ -24,7 +25,7 @@ const SIGN_OFFS = [
 
 const blankItem = () => ({ item: '', description: '', unit: '', quantity: '', required_date: '', vendor: '', rate: '', remarks: '' });
 
-const emptyForm = (userId) => ({
+const emptyForm = () => ({
   pr_no: '',
   pr_date: toLocalDate(),
   project_id: '',
@@ -33,11 +34,6 @@ const emptyForm = (userId) => ({
   required_date: '',
   priority: 'Normal',
   justification: '',
-  requested_by: userId || '',
-  verified_by: '',
-  purchase_by: '',
-  accounts_by: '',
-  approved_by: '',
   items: [blankItem()],
 });
 
@@ -56,7 +52,9 @@ export function PurchaseRequisitions() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(false);
-  const [form, setForm] = useState(() => emptyForm(user?.id));
+  const [form, setForm] = useState(emptyForm);
+  const [signing, setSigning] = useState(null);
+  const isAdmin = user?.role === 'admin';
 
   const load = async () => {
     try {
@@ -79,10 +77,11 @@ export function PurchaseRequisitions() {
   }, [filters]);
 
   useEffect(() => {
-    Promise.all([api.get('/projects'), api.get('/users', { params: { is_active: 1 } })])
+    // The people list is only for an admin correcting a sign-off
+    Promise.all([api.get('/projects'), isAdmin ? api.get('/users', { params: { is_active: 1 } }) : null])
       .then(([projectRes, userRes]) => {
         setProjects(projectRes.data.data || []);
-        setPeople(userRes.data.data || []);
+        setPeople(userRes?.data.data || []);
       })
       .catch(() => showNotification('Failed to load form options', 'error'));
   }, []);
@@ -93,7 +92,7 @@ export function PurchaseRequisitions() {
   const openNew = () => {
     setEditing(null);
     setViewing(false);
-    setForm(emptyForm(user?.id));
+    setForm(emptyForm());
     setIsModalOpen(true);
   };
 
@@ -113,11 +112,6 @@ export function PurchaseRequisitions() {
         required_date: text(pr.required_date),
         priority: pr.priority,
         justification: text(pr.justification),
-        requested_by: text(pr.requested_by),
-        verified_by: text(pr.verified_by),
-        purchase_by: text(pr.purchase_by),
-        accounts_by: text(pr.accounts_by),
-        approved_by: text(pr.approved_by),
         items: pr.items.map((i) => ({
           item: i.item,
           description: text(i.description),
@@ -153,6 +147,22 @@ export function PurchaseRequisitions() {
       showNotification(err.response?.data?.message || 'Failed to save requisition', 'error');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Signing works in view mode too: it is the person's own name, not a form change
+  const signOff = async (key, correctTo) => {
+    try {
+      setSigning(key);
+      const url = `/purchase-requisitions/${editing.id}/sign/${key}`;
+      const res = correctTo === undefined ? await api.post(url) : await api.put(url, { user_id: correctTo || null });
+      setEditing(res.data.data);
+      showNotification(res.data.message);
+      load();
+    } catch (err) {
+      showNotification(err.response?.data?.message || 'Failed to sign', 'error');
+    } finally {
+      setSigning(null);
     }
   };
 
@@ -306,10 +316,12 @@ export function PurchaseRequisitions() {
         >
           <form onSubmit={handleSubmit} className="space-y-5">
             <fieldset disabled={readOnly} className="space-y-5 min-w-0">
-              <div className="text-center border-b border-slate-100 pb-3">
-                <p className="text-sm font-black text-slate-900">SINGHSAAB POWER SERVICES PRIVATE LIMITED</p>
+              <div className="flex flex-col items-center text-center border-b border-slate-100 pb-3">
+                <img src={COMPANY.logo} alt="" className="h-12 w-auto mb-1" />
+                <p className="text-sm font-black text-slate-900 uppercase">{COMPANY.name}</p>
                 <p className="text-xs font-bold text-slate-700">PURCHASE REQUISITION (PR)</p>
-                <p className="text-[11px] text-slate-500">GST No.: 03ABOCS5252N1ZV</p>
+                <p className="text-[11px] text-slate-500">GST No.: {COMPANY.gst} | {COMPANY.phone}</p>
+                <p className="text-[11px] text-slate-500">{COMPANY.email} | {COMPANY.website} | {COMPANY.address}</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -434,24 +446,61 @@ export function PurchaseRequisitions() {
                 <textarea id="pr-justification" rows="2" maxLength={2000} value={form.justification} onChange={(e) => setForm({ ...form, justification: e.target.value })} className={inputClass} />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                {SIGN_OFFS.map(({ key, label }) => (
-                  <div key={key}>
-                    <label className={labelClass} htmlFor={`pr-${key}`}>{label}</label>
-                    <select id={`pr-${key}`} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={inputClass}>
-                      <option value="">Select Name</option>
-                      {people.map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
             </fieldset>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {SIGN_OFFS.map(({ key, label }) => {
+                const signedBy = editing?.[`${key}_name`];
+                return (
+                  <div key={key} className="border border-slate-200 rounded-xl p-3 text-center flex flex-col gap-1.5">
+                    <p className={labelClass}>{label}</p>
+                    {!editing ? (
+                      <p className="text-xs text-slate-500">{key === 'requested_by' ? `${user?.name} (on save)` : 'Sign after saving'}</p>
+                    ) : signedBy ? (
+                      <>
+                        <p className="text-sm font-bold text-slate-900 break-words">{signedBy}</p>
+                        <p className="text-[11px] text-slate-500">{String(editing[`${key}_at`] || '').slice(0, 16)}</p>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => signOff(key)}
+                        disabled={Boolean(signing)}
+                        className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-slate-950 bg-brand-500 hover:bg-brand-600 rounded-lg disabled:opacity-50"
+                      >
+                        {signing === key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PenLine className="w-3.5 h-3.5" />}
+                        <span>Sign as me</span>
+                      </button>
+                    )}
+                    {editing && isAdmin && (
+                      <select
+                        aria-label={`Correct ${label}`}
+                        value=""
+                        disabled={Boolean(signing)}
+                        onChange={(e) => e.target.value && signOff(key, e.target.value === 'clear' ? null : e.target.value)}
+                        className="w-full px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-lg text-slate-500"
+                      >
+                        <option value="">Admin: correct…</option>
+                        {signedBy && <option value="clear">Clear this box</option>}
+                        {people.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {!editing && <p className="text-[11px] text-slate-500 -mt-2">Each box is signed by that person from their own login, and locks once signed.</p>}
+
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              {editing && (
+                <div className="mr-auto">
+                  <ExportButtons path={`/purchase-requisitions/${editing.id}`} fileName={editing.pr_no.replace(/\W+/g, '_')} />
+                </div>
+              )}
               <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">
                 {readOnly ? 'Close' : 'Cancel'}
               </button>

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { excelHeader } from './branding.js';
 
 export async function generateExpenseExcelReport(expenses, metadata = {}) {
   const workbook = new ExcelJS.Workbook();
@@ -9,29 +10,18 @@ export async function generateExpenseExcelReport(expenses, metadata = {}) {
     views: [{ showGridLines: true }],
   });
 
-  // Title Row
-  worksheet.mergeCells('A1:L1');
-  const titleCell = worksheet.getCell('A1');
-  titleCell.value = 'CONSTRUCTION EXPENSE REPORT';
-  titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
-  titleCell.fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FF0F172A' },
-  };
-  titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-  worksheet.getRow(1).height = 35;
+  const meta = excelHeader(workbook, worksheet, 'CONSTRUCTION EXPENSE REPORT', 12);
 
   // Metadata block
-  worksheet.getCell('A3').value = 'Generated:';
-  worksheet.getCell('B3').value = new Date().toLocaleString('en-IN');
-  worksheet.getCell('D3').value = 'Project:';
-  worksheet.getCell('E3').value = metadata.projectName || 'All Projects';
-  worksheet.getCell('G3').value = 'Status:';
-  worksheet.getCell('H3').value = metadata.status || 'All Statuses';
+  worksheet.getCell(`A${meta}`).value = 'Generated:';
+  worksheet.getCell(`B${meta}`).value = new Date().toLocaleString('en-IN');
+  worksheet.getCell(`D${meta}`).value = 'Project:';
+  worksheet.getCell(`E${meta}`).value = metadata.projectName || 'All Projects';
+  worksheet.getCell(`G${meta}`).value = 'Status:';
+  worksheet.getCell(`H${meta}`).value = metadata.status || 'All Statuses';
 
   // Table Column Headers
-  const headerRow = worksheet.getRow(5);
+  const headerRow = worksheet.getRow(meta + 2);
   headerRow.values = [
     'Ref No',
     'Date',
@@ -59,7 +49,7 @@ export async function generateExpenseExcelReport(expenses, metadata = {}) {
   });
 
   // Data rows
-  let rowIdx = 6;
+  let rowIdx = meta + 3;
   let totalAmount = 0;
 
   expenses.forEach((item) => {

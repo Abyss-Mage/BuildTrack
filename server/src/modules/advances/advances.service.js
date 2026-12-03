@@ -14,10 +14,23 @@ export class AdvancesService {
     const approved = await AdvancesRepository.findAll({ ...filters, status: 'approved' }, user);
     const totalAllocated = approved.reduce((sum, a) => sum + Number(a.amount), 0);
     const totalSubmitted = approved.reduce((sum, a) => sum + a.spent, 0);
+    // Totals per person and per site, largest first, for the accounts team
+    const totalsBy = (key, label) =>
+      Object.values(
+        approved.reduce((acc, a) => {
+          const t = (acc[a[key]] ||= { id: a[key], name: label(a), allocated: 0, submitted: 0, count: 0 });
+          t.allocated += Number(a.amount);
+          t.submitted += a.spent;
+          t.count += 1;
+          return acc;
+        }, {})
+      ).sort((x, y) => y.allocated - x.allocated);
     return {
       totalAllocated,
       totalSubmitted,
       remaining: Number((totalAllocated - totalSubmitted).toFixed(2)),
+      byPerson: totalsBy('site_in_charge_id', (a) => a.site_in_charge_name),
+      bySite: totalsBy('project_id', (a) => `[${a.project_code}] ${a.project_name}`),
     };
   }
 

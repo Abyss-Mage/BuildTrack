@@ -212,20 +212,20 @@ export function Dashboard() {
               <Calendar className="w-3.5 h-3.5 text-brand-600" />
               Custom Date Range:
             </span>
-            <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto bg-slate-50 p-1 rounded-xl border border-slate-200">
               <span className="text-[11px] font-bold text-slate-400 pl-1 uppercase">From:</span>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="px-2 py-1 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-none focus:border-brand-500"
+                className="flex-1 min-w-[120px] px-2 py-1 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-none focus:border-brand-500"
               />
               <span className="text-[11px] font-bold text-slate-400 uppercase">To:</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="px-2 py-1 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-none focus:border-brand-500"
+                className="flex-1 min-w-[120px] px-2 py-1 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-none focus:border-brand-500"
               />
               {(startDate || endDate) && (
                 <button

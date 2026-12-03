@@ -34,7 +34,7 @@ export function Advances() {
   const [summary, setSummary] = useState({});
   const [projects, setProjects] = useState([]);
   const [siteInCharges, setSiteInCharges] = useState([]);
-  const [filters, setFilters] = useState({ projectId: '', status: '', startDate: '', endDate: '' });
+  const [filters, setFilters] = useState({ projectId: '', siteInChargeId: '', status: '', startDate: '', endDate: '', sort: 'date_desc' });
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,11 +43,7 @@ export function Advances() {
   const loadAdvances = async () => {
     try {
       setLoading(true);
-      const params = {};
-      if (filters.projectId) params.projectId = filters.projectId;
-      if (filters.status) params.status = filters.status;
-      if (filters.startDate) params.startDate = filters.startDate;
-      if (filters.endDate) params.endDate = filters.endDate;
+      const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
       const res = await api.get('/advances', { params });
       setAdvances(res.data.data.advances || []);
       setSummary(res.data.data.summary || {});
@@ -151,7 +147,7 @@ export function Advances() {
         ))}
       </div>
 
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <select
           aria-label="Filter by site"
           value={filters.projectId}
@@ -165,6 +161,21 @@ export function Advances() {
             </option>
           ))}
         </select>
+        {canAllocate && (
+          <select
+            aria-label="Filter by site in-charge"
+            value={filters.siteInChargeId}
+            onChange={(e) => setFilters({ ...filters, siteInChargeId: e.target.value })}
+            className={inputClass}
+          >
+            <option value="">All Site In-Charges</option>
+            {siteInCharges.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label="Filter by status"
           value={filters.status}
@@ -194,7 +205,57 @@ export function Advances() {
           onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
           className={inputClass}
         />
+        <select aria-label="Sort advances" value={filters.sort} onChange={(e) => setFilters({ ...filters, sort: e.target.value })} className={inputClass}>
+          <option value="date_desc">Newest allocation first</option>
+          <option value="date_asc">Oldest allocation first</option>
+          <option value="amount_desc">Largest amount first</option>
+          <option value="amount_asc">Smallest amount first</option>
+        </select>
       </div>
+
+      {canAllocate && (summary.byPerson?.length > 0 || summary.bySite?.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[
+            { title: 'Approved advance by Site In-Charge', rows: summary.byPerson, filterKey: 'siteInChargeId' },
+            { title: 'Approved advance by Site', rows: summary.bySite, filterKey: 'projectId' },
+          ].map(({ title, rows, filterKey }) => (
+            <div key={title} className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <p className="px-4 py-3 text-xs font-bold text-slate-700 uppercase tracking-wider border-b border-slate-100">{title}</p>
+              <div className="overflow-x-auto max-h-64">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2 px-4">Name</th>
+                      <th className="py-2 px-4 text-right">Advances</th>
+                      <th className="py-2 px-4 text-right">Allocated</th>
+                      <th className="py-2 px-4 text-right">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-2 px-4">
+                          <button
+                            type="button"
+                            title="Show only these advances"
+                            onClick={() => setFilters({ ...filters, [filterKey]: String(row.id) })}
+                            className="text-left font-semibold text-slate-800 hover:text-brand-600 hover:underline"
+                          >
+                            {row.name}
+                          </button>
+                        </td>
+                        <td className="py-2 px-4 text-right text-slate-600">{row.count}</td>
+                        <td className="py-2 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">{formatINR(row.allocated)}</td>
+                        <td className="py-2 px-4 text-right font-mono text-emerald-600 whitespace-nowrap">{formatINR(row.allocated - row.submitted)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
         {loading ? (

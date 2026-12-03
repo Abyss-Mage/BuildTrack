@@ -2,6 +2,12 @@ import db from '../../config/database.js';
 
 // Only entries actually submitted reduce the balance: drafts and rejected vouchers do not count
 const COUNTED_STATUSES = "('pending', 'approved', 'processed')";
+const SORTS = {
+  date_desc: 'a.allocation_date DESC, a.id DESC',
+  date_asc: 'a.allocation_date ASC, a.id ASC',
+  amount_desc: 'a.amount DESC, a.id DESC',
+  amount_asc: 'a.amount ASC, a.id ASC',
+};
 
 export class AdvancesRepository {
   static async findAll(filters = {}, user) {
@@ -49,7 +55,7 @@ export class AdvancesRepository {
       params.push(String(filters.endDate));
     }
 
-    sql += ' ORDER BY a.id DESC';
+    sql += ` ORDER BY ${SORTS[filters.sort] || 'a.id DESC'}`;
 
     const rows = await db.getAll(sql, params);
     return rows.map((r) => ({ ...r, spent: Number(r.spent), remaining: Number((r.amount - r.spent).toFixed(2)) }));

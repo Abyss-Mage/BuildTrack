@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { ApiError } from './ApiError.js';
+import { excelHeader, pdfHeader } from './branding.js';
 
 /**
  * Turns an on-screen list into an Excel or PDF download.
@@ -8,14 +9,19 @@ import { ApiError } from './ApiError.js';
  * and also sets each column's share of the PDF page. Money columns get a total row.
  */
 
+const generatedLine = (rows) =>
+  `Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} • ${rows.length} records`;
+
 const totalsOf = (columns, rows) =>
   columns.map((c) => (c.money ? rows.reduce((sum, row) => sum + Number(c.value(row) || 0), 0) : null));
 
 export async function tableToExcel(title, columns, rows) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(title.slice(0, 31));
-  sheet.columns = columns.map((c) => ({ header: c.header, width: c.width }));
-  sheet.getRow(1).font = { bold: true };
+  sheet.columns = columns.map((c) => ({ width: c.width }));
+  const headerRow = sheet.getRow(excelHeader(workbook, sheet, title, columns.length, generatedLine(rows)));
+  headerRow.values = columns.map((c) => c.header);
+  headerRow.font = { bold: true };
 
   for (const row of rows) sheet.addRow(columns.map((c) => (c.money ? Number(c.value(row) || 0) : c.value(row) ?? '')));
   const totals = totalsOf(columns, rows);
@@ -55,9 +61,7 @@ export function tableToPdf(title, columns, rows) {
       });
     };
 
-    doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(title, left, 30);
-    doc.font('Helvetica').fontSize(8).fillColor('#64748b')
-      .text(`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} • ${rows.length} records`);
+    pdfHeader(doc, title, generatedLine(rows));
 
     const header = () => drawRow(columns.map((c) => c.header), doc.y + 10, { bold: true, fill: '#0f172a' });
     header();
@@ -85,11 +89,17 @@ export function tableToPdf(title, columns, rows) {
   });
 }
 
-export async function sendTable(res, format, title, columns, rows) {
+export function sendTable(res, format, title, columns, rows) {
+  return sendDocument(res, format, `${title}_${new Date().toISOString().slice(0, 10)}`, (isPdf) =>
+    isPdf ? tableToPdf(title, columns, rows) : tableToExcel(title, columns, rows));
+}
+
+// build(isPdf) returns the file's bytes; name becomes the download's file name
+export async function sendDocument(res, format, name, build) {
   if (!['excel', 'pdf'].includes(format)) throw ApiError.badRequest('Export format must be excel or pdf');
   const isPdf = format === 'pdf';
-  const buffer = isPdf ? await tableToPdf(title, columns, rows) : await tableToExcel(title, columns, rows);
-  const fileName = `${title.replace(/\W+/g, '_')}_${new Date().toISOString().slice(0, 10)}.${isPdf ? 'pdf' : 'xlsx'}`;
+  const buffer = await build(isPdf);
+  const fileName = `${name.replace(/\W+/g, '_')}.${isPdf ? 'pdf' : 'xlsx'}`;
   res.setHeader('Content-Type', isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
   res.send(Buffer.from(buffer));

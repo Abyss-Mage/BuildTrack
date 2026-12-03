@@ -320,9 +320,48 @@ test('list exports total money columns and refuse unknown formats', async () => 
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await tableToExcel('Test', columns, rows));
   const sheet = wb.worksheets[0];
-  assert.deepEqual(sheet.getRow(4).values.slice(1), ['TOTAL', 150]);
+  assert.equal(sheet.getCell('B1').value, 'Singh Saab Power Services Pvt. Ltd.');
+  assert.deepEqual(sheet.lastRow.values.slice(1), ['TOTAL', 150]);
 
   const pdf = await tableToPdf('Test', columns, rows);
   assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
   await assert.rejects(sendTable({}, 'csv', 'Test', columns, rows), { statusCode: 400 });
+});
+
+test('PR sign-offs: own name only, locked once signed, admin can correct; PR downloads as a form', async () => {
+  const data = {
+    pr_date: '2027-03-01', project_id: project.id, priority: 'Normal',
+    items: [{ item: 'Cement', unit: 'Bag', quantity: 10, rate: 400 }],
+  };
+  const pr = await PurchaseRequisitionsService.create({ ...data, requested_by: outsider.id }, inCharge);
+  assert.equal(pr.requested_by, inCharge.id);
+  assert.ok(pr.requested_by_at);
+
+  const signed = await PurchaseRequisitionsService.sign(pr.id, 'verified_by', accountant);
+  assert.equal(signed.verified_by_name, 'accountant');
+  await assert.rejects(PurchaseRequisitionsService.sign(pr.id, 'verified_by', otherAccountant), { statusCode: 409 });
+  await assert.rejects(PurchaseRequisitionsService.sign(pr.id, 'purchase_by', outsider), { statusCode: 403 });
+
+  // Editing the form leaves the signatures alone
+  const edited = await PurchaseRequisitionsService.update(pr.id, { ...data, verified_by: null }, inCharge);
+  assert.equal(edited.verified_by, accountant.id);
+
+  const { after } = await PurchaseRequisitionsService.correctSignOff(pr.id, 'verified_by', null, admin);
+  assert.equal(after.verified_by, null);
+  assert.equal(after.verified_by_at, null);
+
+  const { requisitionToExcel, requisitionToPdf } = await import('../src/utils/requisitionDocument.js');
+  // Filled into the client's own template; extra items push the sign-off boxes down
+  const many = { ...after, items: Array.from({ length: 16 }, (_, i) => ({ ...after.items[0], sr_no: i + 1 })) };
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await requisitionToExcel(many));
+  const sheet = wb.worksheets[0];
+  assert.equal(sheet.getCell('B1').value, 'SINGHSAAB POWER SERVICES PRIVATE LIMITED');
+  assert.equal(sheet.getCell('B8').value, 'Requested By: incharge');
+  assert.equal(sheet.getCell('C9').value, 64000);
+  assert.equal(sheet.getCell('A26').value, 16);
+  assert.equal(sheet.getCell('A31').value, 'Requested By');
+  assert.match(sheet.getCell('A32').value, /^incharge\nSigned /);
+  assert.equal(sheet.getCell('A37').value.startsWith('SINGHSAAB POWER SERVICES PRIVATE LIMITED | GST'), true);
+  assert.equal((await requisitionToPdf(after)).subarray(0, 4).toString(), '%PDF');
 });

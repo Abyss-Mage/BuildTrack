@@ -1,14 +1,17 @@
 import db from '../../config/database.js';
 import { ownScope } from '../../utils/siteScope.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { istNow } from '../../utils/time.js';
 
 const isDuplicate = (err) => err.code === 'ER_DUP_ENTRY' || err.message?.includes('UNIQUE constraint failed');
 const takenError = (prNo) => ApiError.conflict(`PR No. ${prNo} is already used by another requisition.`);
 
 const HEADER_COLUMNS = [
   'pr_date', 'project_id', 'site_description', 'department', 'required_date', 'priority', 'justification',
-  'requested_by', 'verified_by', 'purchase_by', 'accounts_by', 'approved_by',
 ];
+// Each box holds the user who signed it and when; the form never writes them
+export const SIGN_OFFS = ['requested_by', 'verified_by', 'purchase_by', 'accounts_by', 'approved_by'];
+const signerNames = SIGN_OFFS.map((f) => `(SELECT name FROM users WHERE id = pr.${f}) as ${f}_name`).join(', ');
 const ITEM_COLUMNS = ['sr_no', 'item', 'description', 'unit', 'quantity', 'required_date', 'vendor', 'rate', 'amount', 'remarks'];
 
 // Numbers follow the company sheet: financial year runs April to March
@@ -23,14 +26,13 @@ export class PurchaseRequisitionsRepository {
     let sql = `
       SELECT
         pr.*,
+        ${signerNames},
         p.name as project_name,
         p.code as project_code,
-        req.name as requested_by_name,
         (SELECT COUNT(*) FROM purchase_requisition_items i WHERE i.requisition_id = pr.id) as item_count,
         (SELECT COALESCE(SUM(i.amount), 0) FROM purchase_requisition_items i WHERE i.requisition_id = pr.id) as total_cost
       FROM purchase_requisitions pr
       JOIN projects p ON pr.project_id = p.id
-      LEFT JOIN users req ON pr.requested_by = req.id
       WHERE 1=1 ${ownScope(user, 'pr.created_by')}
     `;
     const params = [];
@@ -51,7 +53,7 @@ export class PurchaseRequisitionsRepository {
 
   static async findById(id) {
     const requisition = await db.getOne(
-      `SELECT pr.*, p.name as project_name, p.code as project_code
+      `SELECT pr.*, ${signerNames}, p.name as project_name, p.code as project_code
        FROM purchase_requisitions pr
        JOIN projects p ON pr.project_id = p.id
        WHERE pr.id = ?`,
@@ -92,9 +94,9 @@ export class PurchaseRequisitionsRepository {
         : await this.nextNumbers(data.pr_date);
       try {
         id = await db.insert(
-          `INSERT INTO purchase_requisitions (pr_no, document_no, ${HEADER_COLUMNS.join(', ')}, created_by)
-           VALUES (?, ?, ${HEADER_COLUMNS.map(() => '?').join(', ')}, ?)`,
-          [prNo, documentNo, ...HEADER_COLUMNS.map((c) => data[c] ?? null), createdById]
+          `INSERT INTO purchase_requisitions (pr_no, document_no, ${HEADER_COLUMNS.join(', ')}, created_by, requested_by, requested_by_at)
+           VALUES (?, ?, ${HEADER_COLUMNS.map(() => '?').join(', ')}, ?, ?, ?)`,
+          [prNo, documentNo, ...HEADER_COLUMNS.map((c) => data[c] ?? null), createdById, createdById, istNow()]
         );
       } catch (err) {
         if (isDuplicate(err) && data.pr_no) throw takenError(data.pr_no);
@@ -131,6 +133,15 @@ export class PurchaseRequisitionsRepository {
       [...HEADER_COLUMNS.map((c) => data[c] ?? null), id]
     );
     return this.findById(id);
+  }
+
+  // Only fills an empty box, so two people signing at once cannot overwrite each other
+  static async sign(id, field, userId) {
+    return db.execute(`UPDATE purchase_requisitions SET ${field} = ?, ${field}_at = ? WHERE id = ? AND ${field} IS NULL`, [userId, istNow(), id]);
+  }
+
+  static async setSignOff(id, field, userId) {
+    await db.execute(`UPDATE purchase_requisitions SET ${field} = ?, ${field}_at = ? WHERE id = ?`, [userId, userId ? istNow() : null, id]);
   }
 
   static async delete(id) {

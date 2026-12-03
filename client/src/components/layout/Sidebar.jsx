@@ -10,7 +10,6 @@ import {
   BarChart3,
   Users,
   Tags,
-  HardHat,
   X,
   LogOut,
   Landmark,
@@ -20,6 +19,7 @@ import {
   ClipboardList,
   FileSpreadsheet,
 } from 'lucide-react';
+import { COMPANY } from '../../utils/company';
 
 export function Sidebar() {
   const { user, logout } = useAuthStore();
@@ -64,15 +64,11 @@ export function Sidebar() {
         {/* Brand Header */}
         <div className="flex items-center justify-between px-6 h-16 border-b border-white/5">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-brand-500 text-slate-950 flex items-center justify-center font-bold shadow-md shadow-brand-500/20">
-              <HardHat className="w-5 h-5 text-slate-950" />
-            </div>
-            <div>
-              <span className="font-bold text-white text-base tracking-tight leading-none block">
-                BUILD<span className="text-brand-400">TRACK</span>
-              </span>
+            <img src={COMPANY.logo} alt="" className="h-9 w-auto flex-shrink-0" />
+            <div className="min-w-0">
+              <span className="font-bold text-white text-sm tracking-tight leading-tight block">Singh Saab</span>
               <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider block mt-0.5">
-                Expense Portal
+                Power Services Pvt. Ltd.
               </span>
             </div>
           </div>

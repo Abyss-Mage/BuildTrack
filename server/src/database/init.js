@@ -264,6 +264,9 @@ export async function initializeDatabase() {
     { table: 'projects', col: 'po_number', def: 'VARCHAR(100) DEFAULT NULL' },
     { table: 'projects', col: 'po_date', def: 'DATE DEFAULT NULL' },
     { table: 'expenses', col: 'advance_id', def: 'INT DEFAULT NULL' },
+    ...['requested_by', 'verified_by', 'purchase_by', 'accounts_by', 'approved_by'].map((f) => ({
+      table: 'purchase_requisitions', col: `${f}_at`, def: 'DATETIME DEFAULT NULL',
+    })),
   ];
 
   for (const { table, col, def } of newCols) {

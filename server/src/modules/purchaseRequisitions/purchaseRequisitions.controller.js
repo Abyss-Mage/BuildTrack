@@ -2,7 +2,8 @@ import { PurchaseRequisitionsService } from './purchaseRequisitions.service.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { ApiResponse } from '../../utils/ApiResponse.js';
 import { logAudit } from '../../utils/auditLogger.js';
-import { sendTable } from '../../utils/tableExport.js';
+import { sendDocument, sendTable } from '../../utils/tableExport.js';
+import { requisitionToExcel, requisitionToPdf } from '../../utils/requisitionDocument.js';
 
 const audit = (req, action, requisition) =>
   logAudit(req, {
@@ -38,6 +39,25 @@ export const deleteRequisition = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, null, 'Purchase requisition deleted');
 });
 
+export const signRequisition = asyncHandler(async (req, res) => {
+  const { id, field } = req.params;
+  const requisition = await PurchaseRequisitionsService.sign(id, field, req.user);
+  await logAudit(req, { action: 'PR_SIGN', entityType: 'purchase_requisition', entityId: requisition.id, details: { pr_no: requisition.pr_no, field } });
+  return ApiResponse.success(res, requisition, 'Signed');
+});
+
+export const correctSignOff = asyncHandler(async (req, res) => {
+  const { id, field } = req.params;
+  const { before, after } = await PurchaseRequisitionsService.correctSignOff(id, field, req.body.user_id, req.user);
+  await logAudit(req, {
+    action: 'PR_SIGN_CORRECT',
+    entityType: 'purchase_requisition',
+    entityId: after.id,
+    details: { pr_no: after.pr_no, field, from: before[`${field}_name`] || null, to: after[`${field}_name`] || null },
+  });
+  return ApiResponse.success(res, after, 'Sign-off corrected');
+});
+
 const REQUISITION_COLUMNS = [
   { header: 'PR No.', value: (pr) => pr.pr_no, width: 26 },
   { header: 'PR Date', value: (pr) => pr.pr_date, width: 12 },
@@ -51,4 +71,10 @@ const REQUISITION_COLUMNS = [
 export const exportRequisitions = asyncHandler(async (req, res) => {
   const requisitions = await PurchaseRequisitionsService.getAll(req.query, req.user);
   await sendTable(res, req.params.format, 'Purchase Requisitions', REQUISITION_COLUMNS, requisitions);
+});
+
+export const exportRequisition = asyncHandler(async (req, res) => {
+  const requisition = await PurchaseRequisitionsService.getById(req.params.id, req.user);
+  await sendDocument(res, req.params.format, requisition.pr_no, (isPdf) =>
+    isPdf ? requisitionToPdf(requisition) : requisitionToExcel(requisition));
 });

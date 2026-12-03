@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
-import { HardHat, Lock, Mail, ArrowRight, Loader2 } from 'lucide-react';
+import { Lock, Mail, ArrowRight, Loader2 } from 'lucide-react';
+import { COMPANY } from '../utils/company';
 
 export function Login() {
   const navigate = useNavigate();
@@ -27,14 +28,10 @@ export function Login() {
       <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
         {/* Brand Logo */}
         <div className="flex flex-col items-center">
-          <div className="h-14 w-14 rounded-2xl bg-brand-500 flex items-center justify-center shadow-lg shadow-brand-500/30">
-            <HardHat className="w-8 h-8 text-slate-950" />
-          </div>
-          <h1 className="mt-4 text-3xl sm:text-4xl font-bold text-white tracking-tighter">
-            BUILD<span className="text-brand-400">TRACK</span>
-          </h1>
-          <p className="mt-1 text-xs text-slate-400 font-medium tracking-wide uppercase">
-            Construction Project Cost Control & Site Expenses
+          <img src={COMPANY.logo} alt="" className="h-24 w-auto" />
+          <h1 className="mt-4 text-2xl sm:text-3xl font-bold text-white tracking-tight text-center">{COMPANY.name}</h1>
+          <p className="mt-1 text-xs text-slate-400 font-medium tracking-wide uppercase text-center">
+            BuildTrack · Project Cost Control & Site Expenses
           </p>
         </div>
 
