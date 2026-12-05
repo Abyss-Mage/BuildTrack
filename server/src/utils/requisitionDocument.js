@@ -32,6 +32,17 @@ const leftFields = (pr) => [
   `Requested By: ${pr.requested_by_name || ''}`,
   'Total Cost:',
 ];
+// Draws a thin outline around a cell range (the template's own borders are patchy)
+const THIN = { style: 'thin' };
+const outline = (sheet, r1, c1, r2, c2) => {
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) {
+      const cell = sheet.getCell(r, c);
+      cell.border = { top: r === r1 ? THIN : undefined, bottom: r === r2 ? THIN : undefined, left: c === c1 ? THIN : undefined, right: c === c2 ? THIN : undefined };
+    }
+  }
+};
+const DATE_FORMAT = 'dd-mm-yyyy';
 const projectName = (pr) => [`[${pr.project_code}] ${pr.project_name}`, pr.site_description].filter(Boolean).join(' - ');
 
 export async function requisitionToExcel(pr) {
@@ -44,13 +55,47 @@ export async function requisitionToExcel(pr) {
   const extra = Math.max(0, pr.items.length - ITEM_SLOTS);
   if (extra) sheet.duplicateRow(FIRST_ITEM_ROW + ITEM_SLOTS - 1, extra, true);
 
-  leftFields(pr).forEach((text, i) => { sheet.getCell(`B${5 + i}`).value = text; });
-  sheet.getCell('C9').value = totalOf(pr);
-  sheet.getCell('C9').numFmt = '#,##0.00';
-  sheet.getCell('G5').value = excelDate(pr.pr_date);
-  sheet.getCell('G6').value = projectName(pr);
-  sheet.getCell('G7').value = excelDate(pr.required_date);
-  sheet.getCell('G8').value = pr.priority;
+  // Right block values span G:J so long project names stay inside the box (merged before styles are unshared)
+  for (let r = 4; r <= 8; r++) sheet.mergeCells(r, 7, r, 10);
+
+  // exceljs shares one style object between cells with the same template style, so setting one cell's
+  // alignment or border would change all of them; give every cell its own copy first
+  for (let r = 1; r <= sheet.rowCount; r++) {
+    for (let c = 1; c <= ITEM_KEYS.length; c++) {
+      const cell = sheet.getCell(r, c);
+      cell.style = structuredClone(cell.style);
+    }
+  }
+
+  // Room for PR numbers and the "Required Date" label; header row tall enough for wrapped titles
+  sheet.getColumn(2).width = 34;
+  sheet.getColumn(6).width = 14;
+  sheet.getRow(10).height = 26;
+
+  leftFields(pr).forEach((text, i) => {
+    const cell = sheet.getCell(`B${5 + i}`);
+    cell.value = text;
+    cell.alignment = { vertical: 'middle', shrinkToFit: true };
+    outline(sheet, 5 + i, 2, 5 + i, 2);
+  });
+  const total = sheet.getCell('C9');
+  total.value = totalOf(pr);
+  total.numFmt = '#,##0.00';
+  total.font = { ...total.font, bold: true };
+  total.alignment = { horizontal: 'right', vertical: 'middle' };
+  outline(sheet, 9, 3, 9, 3);
+
+  // Right block: Revision, PR date, project, required date, priority
+  const right = [0, excelDate(pr.pr_date), projectName(pr), excelDate(pr.required_date), pr.priority];
+  right.forEach((value, i) => {
+    const r = 4 + i;
+    const cell = sheet.getCell(r, 7);
+    cell.value = value;
+    cell.numFmt = value instanceof Date ? DATE_FORMAT : 'General';
+    cell.alignment = { horizontal: 'left', vertical: 'middle', shrinkToFit: true };
+    outline(sheet, r, 6, r, 6);
+    outline(sheet, r, 7, r, 10);
+  });
 
   for (let i = 0; i < ITEM_SLOTS + extra; i++) {
     const item = pr.items[i];
@@ -58,20 +103,38 @@ export async function requisitionToExcel(pr) {
       const cell = sheet.getCell(FIRST_ITEM_ROW + i, c + 1);
       if (!item) cell.value = null;
       else if (key === 'required_date') cell.value = excelDate(item.required_date);
-      else if (MONEY_COLUMNS.has(key)) {
-        cell.value = item[key] === null ? null : Number(item[key]);
-        cell.numFmt = '#,##0.00';
-      } else cell.value = item[key] ?? null;
+      else if (MONEY_COLUMNS.has(key) || key === 'quantity') cell.value = item[key] === null ? null : Number(item[key]);
+      else cell.value = item[key] ?? null;
+      cell.numFmt = key === 'required_date' ? DATE_FORMAT : MONEY_COLUMNS.has(key) ? '#,##0.00' : key === 'quantity' ? '#,##0.###' : 'General';
+      cell.font = { name: 'Calibri', size: 9 };
+      const horizontal = MONEY_COLUMNS.has(key) ? 'right' : ['sr_no', 'unit', 'quantity', 'required_date'].includes(key) ? 'center' : 'left';
+      cell.alignment = { horizontal, vertical: 'top', wrapText: true };
+      outline(sheet, FIRST_ITEM_ROW + i, c + 1, FIRST_ITEM_ROW + i, c + 1);
     });
   }
 
   const justificationRow = FIRST_ITEM_ROW + ITEM_SLOTS + extra + 1;
   sheet.getCell(`A${justificationRow}`).value = pr.justification || null;
   sheet.getCell(`A${justificationRow}`).alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
+  outline(sheet, justificationRow, 1, justificationRow + 2, 10);
   SIGN_OFFS.forEach(([key], i) => {
     const cell = sheet.getCell(justificationRow + 4, i * 2 + 1);
     cell.value = signerText(pr, key) || null;
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    outline(sheet, justificationRow + 4, i * 2 + 1, justificationRow + 7, i * 2 + 2);
+  });
+
+  // Footer: the template's line is wider than the page at 9pt
+  const footerRow = justificationRow + 9;
+  const footer = sheet.getCell(footerRow, 1);
+  footer.font = { ...footer.font, size: 8 };
+  footer.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  sheet.getRow(footerRow).height = 24;
+
+  // Print on one A4 page width with small margins
+  Object.assign(sheet.pageSetup, {
+    paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.2, footer: 0.2 },
   });
   return workbook.xlsx.writeBuffer();
 }
@@ -103,7 +166,7 @@ export function requisitionToPdf(pr) {
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
       const textHeight = doc.heightOfString(String(text ?? ''), { width: w - 6 });
       const top = valign === 'middle' ? y + Math.max(2, (h - textHeight) / 2) : y + 3;
-      doc.text(String(text ?? ''), x + 3, top, { width: w - 6, height: h - 4, align, ellipsis: true });
+      doc.text(String(text ?? ''), x + 3, top, { width: w - 6, height: h - 3, align, ellipsis: true });
     };
 
     // Letterhead: logo and tagline on the left, name, navy PR band and contact details centred
@@ -123,7 +186,7 @@ export function requisitionToPdf(pr) {
     leftFields(pr).forEach((text, i) => {
       const ry = y + (i + 1) * row;
       cell(text, colX(1), ry, widths[1], row, { bold: true });
-      if (i === 4) cell(money(totalOf(pr)), colX(2), ry, widths[2], row, { bold: true, border: false });
+      if (i === 4) cell(money(totalOf(pr)), colX(2), ry, widths[2], row, { bold: true, align: 'right' });
       if (right[i]) {
         cell(right[i][0], colX(5), ry, widths[5], row, { bold: true });
         cell(right[i][1], colX(6), ry, span(6, 9), row, { fill: i % 2 ? GREY : null });
@@ -138,17 +201,21 @@ export function requisitionToPdf(pr) {
     drawItemHeader();
     const rows = Math.max(ITEM_SLOTS, pr.items.length);
     for (let i = 0; i < rows; i++) {
-      if (y + row > bottom) {
+      // Blank filler rows only while the justification and sign-offs still fit on this page
+      if (i >= pr.items.length && y + row + 150 > bottom) break;
+      const item = pr.items[i] || {};
+      const values = ITEM_KEYS.map((key) => String((key === 'required_date' ? date(item[key]) : MONEY_COLUMNS.has(key) ? money(item[key]) : item[key]) ?? ''));
+      doc.font('Helvetica').fontSize(9);
+      const h = Math.max(row, ...values.map((v, c) => doc.heightOfString(v, { width: widths[c] - 6 }) + 4));
+      if (y + h > bottom) {
         doc.addPage();
         y = 20;
         drawItemHeader();
       }
-      const item = pr.items[i] || {};
       ITEM_KEYS.forEach((key, c) => {
-        const value = key === 'required_date' ? date(item[key]) : MONEY_COLUMNS.has(key) ? money(item[key]) : item[key];
-        cell(value, colX(c), y, widths[c], row, { align: key === 'quantity' ? 'center' : MONEY_COLUMNS.has(key) ? 'right' : 'left' });
+        cell(values[c], colX(c), y, widths[c], h, { align: key === 'quantity' ? 'center' : MONEY_COLUMNS.has(key) ? 'right' : 'left' });
       });
-      y += row;
+      y += h;
     }
     y += 6;
 

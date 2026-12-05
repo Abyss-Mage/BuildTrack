@@ -362,6 +362,10 @@ test('PR sign-offs: own name only, locked once signed, admin can correct; PR dow
   assert.equal(sheet.getCell('A26').value, 16);
   assert.equal(sheet.getCell('A31').value, 'Requested By');
   assert.match(sheet.getCell('A32').value, /^incharge\nSigned /);
+  // Template cells share style objects: the sign-off centring must not leak into the justification box
+  assert.equal(sheet.getCell('A28').alignment.horizontal, 'left');
+  assert.equal(sheet.getCell('A32').alignment.horizontal, 'center');
+  assert.ok(sheet.getCell('C9').border.top, 'total cost is boxed');
   assert.equal(sheet.getCell('A37').value.startsWith('SINGHSAAB POWER SERVICES PRIVATE LIMITED | GST'), true);
   assert.equal((await requisitionToPdf(after)).subarray(0, 4).toString(), '%PDF');
 });
