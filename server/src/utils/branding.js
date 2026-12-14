@@ -11,7 +11,7 @@ export function pdfHeader(doc, title, subtitle) {
   const top = doc.page.margins.top;
   const width = doc.page.width - left - doc.page.margins.right;
 
-  doc.image(COMPANY.logoPath, left, top, { height: 44 });
+  doc.image(COMPANY.pdfLogoPath, left, top, { height: 44 });
   const textX = left + 60;
   doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(COMPANY.name, textX, top + 4, { lineBreak: false });
   doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(COMPANY_CONTACT, textX, top + 22, { lineBreak: false });

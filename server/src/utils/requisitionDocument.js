@@ -171,7 +171,7 @@ export function requisitionToPdf(pr) {
 
     // Letterhead: logo and tagline on the left, name, navy PR band and contact details centred
     let y = 20;
-    doc.image(COMPANY.logoPath, left + 4, y, { height: 58 });
+    doc.image(COMPANY.pdfLogoPath, left + 4, y, { height: 58 });
     cell('THE TURBAN TURBINE PEOPLE', left, y + 62, span(0, 1), 10, { size: 6, border: false });
     cell(COMPANY.legalName, colX(1), y + 2, span(1, 9), 22, { bold: true, size: 18, align: 'center', border: false });
     cell('PURCHASE REQUISITION (PR)', colX(2), y + 25, span(2, 7), 18, { bold: true, size: 14, align: 'center', fill: NAVY, color: '#ffffff', border: false });

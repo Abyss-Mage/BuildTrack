@@ -13,6 +13,8 @@ export const COMPANY = {
   website: 'www.singhsaab.in',
   address: 'Patiala Road, Bhadson, Patiala, Punjab - 147202, India',
   logoPath: path.resolve(__dirname, '../../../client/public/logo.png'),
+  // PDFs use the black-background logo from the client's PR template (tester report #14)
+  pdfLogoPath: path.resolve(__dirname, '../templates/logo-dark.png'),
   prTemplatePath: path.resolve(__dirname, '../templates/purchase-requisition.xlsx'),
 };
 
