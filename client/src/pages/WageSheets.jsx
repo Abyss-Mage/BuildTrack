@@ -88,6 +88,14 @@ export function WageSheets() {
     return () => clearTimeout(timer);
   }, [filters]);
 
+  // Messages go out in the background: refresh until they finish
+  const isSending = sheets.some((sheet) => sheet.whatsapp_sending);
+  useEffect(() => {
+    if (!isSending) return undefined;
+    const timer = setInterval(reload, 3000);
+    return () => clearInterval(timer);
+  }, [isSending, filters]);
+
   const changePeriod = (changes) => {
     setUpload((prev) => {
       const next = { ...prev, ...changes };
@@ -132,12 +140,12 @@ export function WageSheets() {
   };
 
   const sendWhatsApp = (sheet) => {
-    if (!window.confirm(`Send wage details on WhatsApp to the ${sheet.employee_count} employees on this sheet?`)) return;
+    if (!window.confirm(`Send wage details on WhatsApp to ${sheet.employee_count - sheet.whatsapp_sent_count} employees on this sheet?`)) return;
     runOnSheet(sheet, async () => {
       try {
-        const res = await api.post(`/wage-sheets/${sheet.id}/whatsapp`, {}, { timeout: 0 });
-        const { sent, failed, alreadySent } = res.data.data;
-        showNotification(`WhatsApp: ${sent} sent, ${failed} failed, ${alreadySent} already sent`, failed ? 'error' : 'success');
+        const res = await api.post(`/wage-sheets/${sheet.id}/whatsapp`, {});
+        const { queued, alreadySent } = res.data.data;
+        showNotification(queued ? `Sending ${queued} WhatsApp messages, ${alreadySent} already sent` : 'Everyone on this sheet has already been sent their details');
       } catch (err) {
         showNotification(err.response?.data?.message || 'WhatsApp send failed', 'error');
       }
@@ -285,17 +293,19 @@ export function WageSheets() {
                   </span>
                   <span className="text-xs text-slate-500">
                     <span className="capitalize">{sheet.period_type}</span> • {sheet.employee_count} employees • {formatINR(sheet.total_net)} payable •{' '}
-                    {formatINR(sheet.total_paid)} paid • {sheet.whatsapp_sent_count} WhatsApp sent
+                    {formatINR(sheet.total_paid)} paid • WhatsApp: {sheet.whatsapp_sent_count} sent,{' '}
+                    {sheet.whatsapp_delivered_count} delivered
+                    {sheet.whatsapp_failed_count > 0 && <span className="text-rose-600">, {sheet.whatsapp_failed_count} failed</span>}
                   </span>
                 </button>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => sendWhatsApp(sheet)}
-                    disabled={busySheet === sheet.id}
+                    disabled={busySheet === sheet.id || sheet.whatsapp_sending || sheet.whatsapp_sent_count >= sheet.employee_count}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
                   >
-                    {busySheet === sheet.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
-                    <span>Send Payroll Details via WhatsApp</span>
+                    {busySheet === sheet.id || sheet.whatsapp_sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
+                    <span>{sheet.whatsapp_sending ? 'Sending on WhatsApp…' : 'Send Payroll Details via WhatsApp'}</span>
                   </button>
                   {Number(sheet.total_paid) < Number(sheet.total_net) && (
                     <button
@@ -310,7 +320,7 @@ export function WageSheets() {
                   <button
                     aria-label={`Delete wage sheet ${sheet.start_date} to ${sheet.end_date}`}
                     onClick={() => deleteSheet(sheet)}
-                    disabled={busySheet === sheet.id}
+                    disabled={busySheet === sheet.id || sheet.whatsapp_sending}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -372,7 +382,7 @@ export function WageSheets() {
                     <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">{formatINR(row.net_payable)}</td>
                     <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(row.paid)}</td>
                     <td className="py-2 px-3 text-slate-600 whitespace-normal min-w-[120px] max-w-[200px]">
-                      {row.whatsapp_sent_at ? 'Sent' : row.whatsapp_error ? <span className="text-rose-600">{row.whatsapp_error}</span> : '-'}
+                      {row.whatsapp_sent_at ? <span className="capitalize">{row.whatsapp_status || 'sent'}</span> : row.whatsapp_error ? <span className="text-rose-600">{row.whatsapp_error}</span> : '-'}
                     </td>
                   </tr>
                 ))}

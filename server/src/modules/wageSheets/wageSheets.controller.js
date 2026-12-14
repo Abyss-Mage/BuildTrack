@@ -37,7 +37,7 @@ export const markPaid = asyncHandler(async (req, res) => {
 export const sendWhatsApp = asyncHandler(async (req, res) => {
   const result = await WageSheetsService.sendWhatsApp(req.params.id);
   await logAudit(req, { action: 'WAGE_SHEET_WHATSAPP', entityType: 'wage_sheet', entityId: req.params.id, details: result });
-  return ApiResponse.success(res, result, 'WhatsApp send finished');
+  return ApiResponse.success(res, result, 'WhatsApp sending started');
 });
 
 export const updateEmployeePhone = asyncHandler(async (req, res) => {

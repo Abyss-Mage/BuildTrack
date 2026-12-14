@@ -39,7 +39,33 @@
 - **Advances**: Money allocated to a Site In-Charge for a period. The balance falls only when an expense is submitted against it, and an expense larger than the balance is refused.
 - **Purchase Requisitions**: Multi-item PRs per site, laid out like the company's PR sheet, with auto-generated PR numbers.
 - **Excel Wage Sheets**: Upload the wage sheet for a site and period. Values are stored exactly as Excel calculated them.
-- **WhatsApp**: Bulk wage notifications through the WhatsApp Business Cloud API. Set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_TEMPLATE_NAME`. The approved template needs 4 body variables, in order: employee name, period, site, net amount.
+- **WhatsApp**: Bulk wage notifications through the WhatsApp Business Cloud API. Messages go out in the background with sent, delivered, read and failed status per employee. See [WhatsApp setup](#-whatsapp-setup).
+
+---
+
+## 💬 WhatsApp Setup
+
+1. **Template**: in WhatsApp Manager → Message templates, create a **Utility** template named `wage_details`, language **English** (`en`), variable type **Number**, with this body:
+
+   ```
+   Hello {{1}}, your wage details for {{2}} at {{3}} are ready. Net payable: Rs. {{4}}. Please contact your site office if you have any questions.
+   ```
+
+   Sample values: `Ram Singh`, `2026-12-01 to 2026-12-31`, `Skyline`, `18,500.00`. Wait for Meta to approve it.
+2. **Token**: in Meta Business Settings → System users, create a system user, assign it the app and the WhatsApp account, and generate a token that never expires with `whatsapp_business_messaging` and `whatsapp_business_management`. The 24-hour token on the API Setup page is only for testing.
+3. **Server settings**: set these and restart.
+
+   | Variable | Value |
+   |---|---|
+   | `WHATSAPP_TOKEN` | The system user token |
+   | `WHATSAPP_PHONE_NUMBER_ID` | From WhatsApp → API Setup (not the phone number itself) |
+   | `WHATSAPP_TEMPLATE_NAME` | `wage_details` |
+   | `WHATSAPP_TEMPLATE_LANG` | Must match the template's language code: `en`, `en_US`, `hi` … |
+   | `WHATSAPP_APP_SECRET` | App settings → Basic → App secret |
+   | `WHATSAPP_VERIFY_TOKEN` | Any long random string |
+
+4. **Delivery updates**: after the restart, in the Meta app's WhatsApp → Configuration, set the callback URL to `https://<your-domain>/api/whatsapp/webhook` and the same verify token, then subscribe to the `messages` field. The app must be published (Live). Sending works without this step, but messages stay at "Sent".
+5. **Payment method and consent**: add a payment method to the WhatsApp account, and have employees agree to receive WhatsApp messages; Meta requires both for business-initiated messages.
 
 ---
 

@@ -222,6 +222,9 @@ CREATE TABLE IF NOT EXISTS wage_rows (
   paid REAL NOT NULL DEFAULT 0.0,
   whatsapp_sent_at TEXT,
   whatsapp_error TEXT,
+  whatsapp_status TEXT,
+  whatsapp_message_id TEXT,
+  whatsapp_claimed_at TEXT,
   FOREIGN KEY (sheet_id) REFERENCES wage_sheets(id) ON DELETE CASCADE,
   FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE RESTRICT
 );
@@ -267,6 +270,9 @@ export async function initializeDatabase() {
     ...['requested_by', 'verified_by', 'purchase_by', 'accounts_by', 'approved_by'].map((f) => ({
       table: 'purchase_requisitions', col: `${f}_at`, def: 'DATETIME DEFAULT NULL',
     })),
+    { table: 'wage_rows', col: 'whatsapp_status', def: 'VARCHAR(20) DEFAULT NULL' },
+    { table: 'wage_rows', col: 'whatsapp_message_id', def: 'VARCHAR(255) DEFAULT NULL' },
+    { table: 'wage_rows', col: 'whatsapp_claimed_at', def: 'DATETIME DEFAULT NULL' },
   ];
 
   for (const { table, col, def } of newCols) {
@@ -279,6 +285,12 @@ export async function initializeDatabase() {
 
   try {
     await db.execute('CREATE INDEX idx_expenses_advance ON expenses (advance_id)');
+  } catch (e) {
+    // Index already exists, safe to ignore
+  }
+
+  try {
+    await db.execute('CREATE INDEX idx_wage_rows_whatsapp ON wage_rows (whatsapp_message_id)');
   } catch (e) {
     // Index already exists, safe to ignore
   }

@@ -241,6 +241,9 @@ CREATE TABLE IF NOT EXISTS wage_rows (
   paid DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
   whatsapp_sent_at DATETIME DEFAULT NULL,
   whatsapp_error VARCHAR(255) DEFAULT NULL,
+  whatsapp_status VARCHAR(20) DEFAULT NULL,
+  whatsapp_message_id VARCHAR(255) DEFAULT NULL,
+  whatsapp_claimed_at DATETIME DEFAULT NULL,
   FOREIGN KEY (sheet_id) REFERENCES wage_sheets(id) ON DELETE CASCADE,
   FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE RESTRICT,
   INDEX idx_wage_rows_sheet (sheet_id)

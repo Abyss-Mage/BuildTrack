@@ -24,6 +24,7 @@ import auditRoutes from './modules/audit/audit.routes.js';
 import advancesRoutes from './modules/advances/advances.routes.js';
 import purchaseRequisitionsRoutes from './modules/purchaseRequisitions/purchaseRequisitions.routes.js';
 import wageSheetsRoutes from './modules/wageSheets/wageSheets.routes.js';
+import whatsappWebhookRoutes from './modules/wageSheets/whatsappWebhook.routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +48,9 @@ app.use(
     credentials: true,
   })
 );
+
+// Before the JSON parser (its signature check needs the raw body), the request log and the rate limit
+app.use('/api/whatsapp/webhook', whatsappWebhookRoutes);
 
 // Request body parsers
 app.use(express.json({ limit: '15mb' }));

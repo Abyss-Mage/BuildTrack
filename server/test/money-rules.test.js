@@ -1,5 +1,6 @@
 // The rules that protect money: run with `npm test` (needs Node 22.5+ for the in-memory SQLite database).
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
 
@@ -13,6 +14,8 @@ Object.assign(process.env, {
   WHATSAPP_TOKEN: 'test',
   WHATSAPP_PHONE_NUMBER_ID: '1',
   WHATSAPP_TEMPLATE_NAME: 'wages',
+  WHATSAPP_APP_SECRET: 'app-secret',
+  WHATSAPP_VERIFY_TOKEN: 'verify-me',
 });
 
 const { default: db } = await import('../src/config/database.js');
@@ -26,6 +29,7 @@ const { ApprovalsService } = await import('../src/modules/approvals/approvals.se
 const { AdvancesService } = await import('../src/modules/advances/advances.service.js');
 const { PurchaseRequisitionsService } = await import('../src/modules/purchaseRequisitions/purchaseRequisitions.service.js');
 const { WageSheetsService } = await import('../src/modules/wageSheets/wageSheets.service.js');
+const { WageSheetsRepository } = await import('../src/modules/wageSheets/wageSheets.repository.js');
 const { parseWageSheet } = await import('../src/utils/wageSheetParser.js');
 
 await initializeDatabase();
@@ -297,15 +301,69 @@ test('WhatsApp sends once per employee, records failures and retries only those'
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push(JSON.parse(options.body));
-    return new Response('{}', { status: 200 });
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.${calls.length}` }] }), { status: 200 });
   });
+  const sheetNow = async () => (await WageSheetsService.getSheets({})).find((s) => s.id === sheetId);
+  const finished = async () => {
+    while ((await sheetNow()).whatsapp_sending) await new Promise((resolve) => setImmediate(resolve));
+    return sheetNow();
+  };
 
-  assert.deepEqual(await WageSheetsService.sendWhatsApp(sheetId), { sent: 1, failed: 1, alreadySent: 0 });
+  assert.deepEqual(await WageSheetsService.sendWhatsApp(sheetId), { queued: 2, alreadySent: 0 });
+  await assert.rejects(WageSheetsService.sendWhatsApp(sheetId), /already being sent/);
+  await assert.rejects(WageSheetsService.deleteSheet(sheetId), /still being sent/);
+  let sheet = await finished();
+  assert.equal(sheet.whatsapp_sent_count, 1);
+  assert.equal(sheet.whatsapp_failed_count, 1);
   assert.equal(calls[0].to, '919876543210');
   assert.equal(calls[0].template.components[0].parameters[0].text, 'Meena');
 
-  assert.deepEqual(await WageSheetsService.sendWhatsApp(sheetId), { sent: 0, failed: 1, alreadySent: 1 });
+  assert.deepEqual(await WageSheetsService.sendWhatsApp(sheetId), { queued: 1, alreadySent: 1 });
+  await finished();
   assert.equal(calls.length, 1);
+
+  // A row claimed by another sender is left alone until the claim expires
+  const { rows } = await WageSheetsService.getRows({ sheetId });
+  const bad = rows.find((r) => r.employee_name === 'Bad Number');
+  assert.equal(await WageSheetsRepository.claimWhatsApp(bad.id), 1);
+  assert.equal(await WageSheetsRepository.claimWhatsApp(bad.id), 0);
+
+  // Delivery updates arrive at the public webhook, so only ones signed by Meta count
+  t.mock.restoreAll();
+  const { app } = await import('../src/app.js');
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}/api/whatsapp/webhook`;
+  const update = async (status, { secret = 'app-secret', ...extra } = {}) => {
+    const body = JSON.stringify({ entry: [{ changes: [{ value: { statuses: [{ id: 'wamid.1', status, ...extra }] } }] }] });
+    const signature = `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
+    return (await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature } })).status;
+  };
+  const meena = async () => (await WageSheetsService.getRows({ sheetId })).rows.find((r) => r.employee_name === 'Meena');
+
+  assert.equal(await update('read', { secret: 'wrong' }), 401);
+  assert.equal((await meena()).whatsapp_status, 'sent');
+  assert.equal(await update('failed', { errors: [{ code: 131026, title: 'Message undeliverable' }] }), 200);
+  assert.equal((await meena()).whatsapp_error, 'Message undeliverable');
+  assert.equal((await meena()).whatsapp_sent_at, null);
+
+  await WageSheetsRepository.recordWhatsApp((await meena()).id, { messageId: 'wamid.1' });
+  await update('read');
+  await update('delivered');
+  assert.equal((await meena()).whatsapp_status, 'read');
+  sheet = await sheetNow();
+  assert.equal(sheet.whatsapp_delivered_count, 1);
+
+  const verify = (token) => fetch(`${url}?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`);
+  assert.equal(await (await verify('verify-me')).text(), '42');
+  assert.equal((await verify('nope')).status, 403);
+});
+
+test('mobile numbers get the India prefix and lose a leading zero', async () => {
+  const { cleanPhoneNumber } = await import('../src/utils/whatsapp.js');
+  for (const phone of ['9876543210', '09876543210', '+91 98765-43210', '00919876543210']) {
+    assert.equal(cleanPhoneNumber(phone), '919876543210');
+  }
 });
 
 

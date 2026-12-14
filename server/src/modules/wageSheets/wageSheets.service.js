@@ -3,6 +3,10 @@ import { ApiError } from '../../utils/ApiError.js';
 import { parseWageSheet } from '../../utils/wageSheetParser.js';
 import { cleanPhoneNumber, sendWhatsAppTemplate, whatsappConfigured } from '../../utils/whatsapp.js';
 
+// Sheets being sent right now.
+// shortcut: kept in this process's memory, move to the database if the app ever runs as several processes
+const sending = new Set();
+
 const nameKey = (name, father) => `${name}|${father}`.toLowerCase();
 
 function totalsOf(rows) {
@@ -12,8 +16,9 @@ function totalsOf(rows) {
 }
 
 export class WageSheetsService {
-  static getSheets(filters) {
-    return WageSheetsRepository.findSheets(filters);
+  static async getSheets(filters) {
+    const sheets = await WageSheetsRepository.findSheets(filters);
+    return sheets.map((sheet) => ({ ...sheet, whatsapp_sending: sending.has(sheet.id) }));
   }
 
   static async getRows(filters) {
@@ -76,6 +81,7 @@ export class WageSheetsService {
 
   static async deleteSheet(id) {
     const sheet = await this.requireSheet(id);
+    if (sending.has(sheet.id)) throw ApiError.conflict('WhatsApp messages are still being sent for this sheet. Try again when they finish.');
     await WageSheetsRepository.deleteSheet(id);
     return sheet;
   }
@@ -91,43 +97,65 @@ export class WageSheetsService {
     if (changed === 0) throw ApiError.notFound('Employee not found');
   }
 
-  /** Sends one template per employee. Already-sent rows are skipped, so pressing the button again only retries failures. */
+  /**
+   * Starts sending one template per employee and returns at once; progress shows on the sheet.
+   * Already-sent rows are skipped, so pressing the button again only retries failures.
+   */
   static async sendWhatsApp(id) {
     if (!whatsappConfigured()) {
       throw ApiError.badRequest('WhatsApp is not set up yet. Add the WhatsApp API details to the server settings.');
     }
-    await this.requireSheet(id);
+    const sheet = await this.requireSheet(id);
+    if (sending.has(sheet.id)) throw ApiError.conflict('WhatsApp messages are already being sent for this sheet.');
 
-    const rows = await WageSheetsRepository.findRows({ sheetId: id });
-    const result = { sent: 0, failed: 0, alreadySent: 0 };
+    sending.add(sheet.id);
+    try {
+      const rows = await WageSheetsRepository.findRows({ sheetId: sheet.id });
+      const pending = rows.filter((row) => !row.whatsapp_sent_at);
+      this.sendRows(pending)
+        .catch((err) => console.error(`[WhatsApp] Sending stopped for wage sheet ${sheet.id}:`, err.message))
+        .finally(() => sending.delete(sheet.id));
+      return { queued: pending.length, alreadySent: rows.length - pending.length };
+    } catch (err) {
+      sending.delete(sheet.id);
+      throw err;
+    }
+  }
 
+  static async sendRows(rows) {
     for (const row of rows) {
-      if (row.whatsapp_sent_at) {
-        result.alreadySent++;
-        continue;
-      }
+      if (!(await WageSheetsRepository.claimWhatsApp(row.id))) continue;
 
       const phone = cleanPhoneNumber(row.phone);
+      let messageId = null;
       let error = null;
       if (!phone || phone.length < 11) {
         error = 'No valid mobile number';
       } else {
         try {
-          await sendWhatsAppTemplate(phone, [
+          messageId = await sendWhatsAppTemplate(phone, [
             row.employee_name,
             `${row.start_date} to ${row.end_date}`,
             row.project_name,
             Number(row.net_payable).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
           ]);
         } catch (err) {
-          error = err.message;
+          error = err.name === 'TimeoutError' ? 'WhatsApp did not reply in time; the message may still have gone out' : err.message;
         }
       }
-
-      await WageSheetsRepository.recordWhatsApp(row.id, error);
-      result[error ? 'failed' : 'sent']++;
+      await WageSheetsRepository.recordWhatsApp(row.id, { messageId, error });
     }
+  }
 
-    return result;
+  /** Delivery updates from Meta's webhook; anything that is not one of our wage messages matches no row. */
+  static async applyWhatsAppStatuses(payload) {
+    const statuses = (payload?.entry || [])
+      .flatMap((entry) => entry.changes || [])
+      .flatMap((change) => change.value?.statuses || []);
+    for (const { id, status, errors } of statuses) {
+      if (!id || !['delivered', 'read', 'failed'].includes(status)) continue;
+      const reason = errors?.[0];
+      await WageSheetsRepository.updateWhatsAppStatus(id, status, reason?.error_data?.details || reason?.title || 'WhatsApp could not deliver the message');
+    }
   }
 }

@@ -35,7 +35,9 @@ export class WageSheetsRepository {
          COUNT(r.id) as employee_count,
          COALESCE(SUM(r.net_payable), 0) as total_net,
          COALESCE(SUM(r.paid), 0) as total_paid,
-         COUNT(r.whatsapp_sent_at) as whatsapp_sent_count
+         COUNT(r.whatsapp_sent_at) as whatsapp_sent_count,
+         COUNT(CASE WHEN r.whatsapp_status IN ('delivered', 'read') THEN 1 END) as whatsapp_delivered_count,
+         COUNT(r.whatsapp_error) as whatsapp_failed_count
        FROM wage_sheets s
        JOIN projects p ON s.project_id = p.id
        LEFT JOIN wage_rows r ON r.sheet_id = s.id
@@ -136,11 +138,37 @@ export class WageSheetsRepository {
     return db.execute('UPDATE wage_rows SET paid = net_payable WHERE sheet_id = ?', [id]);
   }
 
-  static recordWhatsApp(rowId, error) {
-    return db.execute('UPDATE wage_rows SET whatsapp_sent_at = ?, whatsapp_error = ? WHERE id = ?', [
-      error ? null : istNow(),
-      error ? error.slice(0, 255) : null,
-      rowId,
+  /** Reserves a row for sending; 0 means it is sent or being sent. A claim left by a crash expires after 2 minutes. */
+  static claimWhatsApp(rowId) {
+    return db.execute(
+      `UPDATE wage_rows SET whatsapp_claimed_at = ?, whatsapp_error = NULL
+       WHERE id = ? AND whatsapp_sent_at IS NULL AND (whatsapp_claimed_at IS NULL OR whatsapp_claimed_at < ?)`,
+      [istNow(), rowId, istNow(-2 * 60000)]
+    );
+  }
+
+  static recordWhatsApp(rowId, { messageId, error }) {
+    return db.execute(
+      `UPDATE wage_rows SET whatsapp_sent_at = ?, whatsapp_status = ?, whatsapp_message_id = ?, whatsapp_error = ?,
+         whatsapp_claimed_at = NULL WHERE id = ?`,
+      [error ? null : istNow(), error ? 'failed' : 'sent', messageId || null, error ? error.slice(0, 255) : null, rowId]
+    );
+  }
+
+  /** Applies a delivery update from Meta. Updates can repeat or arrive out of order, so a status never moves backwards. */
+  static updateWhatsAppStatus(messageId, status, error) {
+    if (status === 'failed') {
+      // Clearing sent_at lets the send button retry this employee
+      return db.execute(
+        `UPDATE wage_rows SET whatsapp_status = 'failed', whatsapp_error = ?, whatsapp_sent_at = NULL
+         WHERE whatsapp_message_id = ? AND whatsapp_status = 'sent'`,
+        [error.slice(0, 255), messageId]
+      );
+    }
+    const earlier = status === 'read' ? "('sent', 'delivered')" : "('sent')";
+    return db.execute(`UPDATE wage_rows SET whatsapp_status = ? WHERE whatsapp_message_id = ? AND whatsapp_status IN ${earlier}`, [
+      status,
+      messageId,
     ]);
   }
 }
