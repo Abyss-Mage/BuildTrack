@@ -15,6 +15,19 @@ function totalsOf(rows) {
   return { employees: rows.length, net, paid, balance: Number((net - paid).toFixed(2)) };
 }
 
+const amount = (value) => Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** {{1}} to {{7}} of the approved wage_details template; the count and order must match it (see README). */
+const templateValues = (row) => [
+  row.employee_name,
+  `${row.start_date} to ${row.end_date}`,
+  Number(row.days_present),
+  amount(row.rate),
+  amount(Number(row.total_salary) + Number(row.ta_up) + Number(row.ta_down)),
+  amount(Number(row.salary_advance) + Number(row.pf_deduction)),
+  amount(row.net_payable),
+];
+
 export class WageSheetsService {
   static async getSheets(filters) {
     const sheets = await WageSheetsRepository.findSheets(filters);
@@ -133,12 +146,7 @@ export class WageSheetsService {
         error = 'No valid mobile number';
       } else {
         try {
-          messageId = await sendWhatsAppTemplate(phone, [
-            row.employee_name,
-            `${row.start_date} to ${row.end_date}`,
-            row.project_name,
-            Number(row.net_payable).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-          ]);
+          messageId = await sendWhatsAppTemplate(phone, templateValues(row));
         } catch (err) {
           error = err.name === 'TimeoutError' ? 'WhatsApp did not reply in time; the message may still have gone out' : err.message;
         }

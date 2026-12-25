@@ -48,10 +48,24 @@
 1. **Template**: in WhatsApp Manager → Message templates, create a **Utility** template named `wage_details`, language **English** (`en`), variable type **Number**, with this body:
 
    ```
-   Hello {{1}}, your wage details for {{2}} at {{3}} are ready. Net payable: Rs. {{4}}. Please contact your site office if you have any questions.
+   Hello {{1}},
+
+   Your wage details for {{2}} are ready.
+
+   Days Present: {{3}}
+   Rate: Rs. {{4}}
+   Gross Pay: Rs. {{5}}
+   Deductions: Rs. {{6}}
+   Net Pay: Rs. {{7}}
+
+   Please contact your administrator if you have any questions.
+
+   Thank you.
    ```
 
-   Sample values: `Ram Singh`, `2026-12-01 to 2026-12-31`, `Skyline`, `18,500.00`. Wait for Meta to approve it.
+   Gross Pay is total salary plus TA up and down; Deductions is salary advance plus PF. The template must have exactly these 7 variables in this order.
+
+   Sample values: `Ram Singh`, `2026-12-01 to 2026-12-31`, `26`, `700.00`, `18,700.00`, `200.00`, `18,500.00`. Wait for Meta to approve it.
 2. **Token**: in Meta Business Settings → System users, create a system user, assign it the app and the WhatsApp account, and generate a token that never expires with `whatsapp_business_messaging` and `whatsapp_business_management`. The 24-hour token on the API Setup page is only for testing.
 3. **Server settings**: set these and restart.
 

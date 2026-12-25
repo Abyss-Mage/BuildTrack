@@ -288,7 +288,7 @@ test('a wage sheet with an Excel error or no calculated results is refused whole
 
 test('WhatsApp sends once per employee, records failures and retries only those', async (t) => {
   const file = await workbook((ws) => {
-    employeeLine(ws, 6, 'Meena', 500);
+    employeeLine(ws, 6, 'Meena', 10050);
     employeeLine(ws, 7, 'Bad Number', 600);
     ws.getCell('M7').value = '123';
   });
@@ -316,7 +316,10 @@ test('WhatsApp sends once per employee, records failures and retries only those'
   assert.equal(sheet.whatsapp_sent_count, 1);
   assert.equal(sheet.whatsapp_failed_count, 1);
   assert.equal(calls[0].to, '919876543210');
-  assert.equal(calls[0].template.components[0].parameters[0].text, 'Meena');
+  assert.deepEqual(
+    calls[0].template.components[0].parameters.map((p) => p.text),
+    ['Meena', '2026-08-03 to 2026-08-09', '10', '1,000.00', '10,100.00', '50.00', '10,050.00']
+  );
 
   assert.deepEqual(await WageSheetsService.sendWhatsApp(sheetId), { queued: 1, alreadySent: 1 });
   await finished();
